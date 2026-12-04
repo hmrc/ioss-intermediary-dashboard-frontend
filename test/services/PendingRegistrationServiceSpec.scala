@@ -21,10 +21,11 @@ import connectors.RegistrationConnector
 import models.{IntermediaryDetails, SavedPendingRegistration, SavedPendingRegistrationWithUserAnswers, UserAnswers}
 import models.responses.InternalServerError
 import org.mockito.ArgumentMatchers.any
-import org.mockito.Mockito.{never, reset, times, verify, when}
+import org.mockito.Mockito.{never, reset, times, verify, verifyNoInteractions, verifyNoMoreInteractions, when}
 import org.scalatest.BeforeAndAfterEach
 import org.scalatestplus.mockito.MockitoSugar
 import org.scalatestplus.mockito.MockitoSugar.mock
+import play.api.libs.json.{JsObject, Json}
 import uk.gov.hmrc.http.HeaderCarrier
 import utils.FutureSyntax.FutureOps
 
@@ -61,23 +62,21 @@ class PendingRegistrationServiceSpec extends SpecBase with MockitoSugar with Bef
 
   "getPendingRegistration" - {
 
-    "must return enriched pending registrations when both connector calls succeed" in {
+    "must return enriched pending registrations when connector calls succeed without needing UK Vat info" in {
 
       val pendingRegistrations = Seq(savedPendingRegistration)
 
       when(mockRegistrationConnector.getPendingRegistrations(intermediaryNumber)).thenReturn(Right(pendingRegistrations).toFuture)
 
-      when(mockRegistrationConnector.getVatCustomerInfo(vrn.vrn)).thenReturn(Right(vatCustomerInfo).toFuture)
-
-      val result = service.getPendingRegistration(intermediaryNumber, vrn).futureValue
+      val result = service.getPendingRegistration(intermediaryNumber).futureValue
 
       val expectedUserAnswers =
         UserAnswers(
           "",
           savedPendingRegistration.journeyId,
           savedPendingRegistration.userAnswersData,
-          Some(vatCustomerInfo)
-        ).copy(lastUpdated = result.toOption.value.head.userAnswers.lastUpdated)
+          None
+        ).copy(lastUpdated = result.head.userAnswers.lastUpdated)
 
       val expectedRegistration =
         SavedPendingRegistrationWithUserAnswers(
@@ -89,11 +88,53 @@ class PendingRegistrationServiceSpec extends SpecBase with MockitoSugar with Bef
           intermediaryDetails = savedPendingRegistration.intermediaryDetails
         )
 
-      result mustBe Right(Seq(expectedRegistration))
+      result mustBe Seq(expectedRegistration)
 
       verify(mockRegistrationConnector, times(1)).getPendingRegistrations(intermediaryNumber)
 
-      verify(mockRegistrationConnector, times(1)).getVatCustomerInfo(vrn.vrn)
+      verifyNoMoreInteractions(mockRegistrationConnector)
+
+    }
+
+    "must return enriched pending registrations when both connector calls succeed when needing UK Vat info" in {
+
+      val ukVrn = "123123222"
+      val userAnswerDataWithUKVrn = savedPendingRegistration.userAnswersData ++ JsObject(Seq(
+        "clientHasVatNumber" -> Json.toJson(true),
+        "businessBasedInUK" -> Json.toJson(true),
+        "clientVatNumber" -> Json.toJson(ukVrn)
+      ))
+
+      val pendingRegistrations = Seq(savedPendingRegistration.copy(userAnswersData = userAnswerDataWithUKVrn))
+
+      when(mockRegistrationConnector.getPendingRegistrations(intermediaryNumber)).thenReturn(Right(pendingRegistrations).toFuture)
+      when(mockRegistrationConnector.getVatCustomerInfo(ukVrn)).thenReturn(Right(vatCustomerInfo).toFuture)
+
+      val result = service.getPendingRegistration(intermediaryNumber).futureValue
+
+      val expectedUserAnswers =
+        UserAnswers(
+          "",
+          savedPendingRegistration.journeyId,
+          userAnswerDataWithUKVrn,
+          Some(vatCustomerInfo)
+        ).copy(lastUpdated = result.head.userAnswers.lastUpdated)
+
+      val expectedRegistration =
+        SavedPendingRegistrationWithUserAnswers(
+          journeyId = savedPendingRegistration.journeyId,
+          uniqueUrlCode = savedPendingRegistration.uniqueUrlCode,
+          userAnswers = expectedUserAnswers,
+          lastUpdated = savedPendingRegistration.lastUpdated,
+          uniqueActivationCode = savedPendingRegistration.uniqueActivationCode,
+          intermediaryDetails = savedPendingRegistration.intermediaryDetails
+        )
+
+      result mustBe Seq(expectedRegistration)
+
+      verify(mockRegistrationConnector, times(1)).getPendingRegistrations(intermediaryNumber)
+
+      verify(mockRegistrationConnector, times(1)).getVatCustomerInfo(ukVrn)
 
     }
 
@@ -101,9 +142,12 @@ class PendingRegistrationServiceSpec extends SpecBase with MockitoSugar with Bef
 
       when(mockRegistrationConnector.getPendingRegistrations(intermediaryNumber)).thenReturn(Left(InternalServerError).toFuture)
 
-      val result = service.getPendingRegistration(intermediaryNumber, vrn).futureValue
+      val result = service.getPendingRegistration(intermediaryNumber).failed
 
-      result mustBe Left(InternalServerError)
+      whenReady(result) { exp =>
+        exp `mustBe` a[Exception]
+        exp.getMessage `mustBe` "Unable to retrieve pending registrations for intermediary number [IN9001234567]: InternalServerError"
+      }
 
       verify(mockRegistrationConnector, times(1)).getPendingRegistrations(intermediaryNumber)
 
@@ -112,30 +156,38 @@ class PendingRegistrationServiceSpec extends SpecBase with MockitoSugar with Bef
 
     "must return the error when VAT information cannot be retrieved" in {
 
-      when(mockRegistrationConnector.getPendingRegistrations(intermediaryNumber)).thenReturn(Right(Seq(savedPendingRegistration)).toFuture)
+      val ukVrn = "123123222"
+      val userAnswerDataWithUKVrn = savedPendingRegistration.userAnswersData ++ JsObject(Seq(
+        "clientHasVatNumber" -> Json.toJson(true),
+        "businessBasedInUK" -> Json.toJson(true),
+        "clientVatNumber" -> Json.toJson(ukVrn)
+      ))
 
-      when(mockRegistrationConnector.getVatCustomerInfo(vrn.vrn)).thenReturn(Left(InternalServerError).toFuture)
+      val pendingRegistrations = Seq(savedPendingRegistration.copy(userAnswersData = userAnswerDataWithUKVrn))
 
-      val result = service.getPendingRegistration(intermediaryNumber, vrn).futureValue
+      when(mockRegistrationConnector.getPendingRegistrations(intermediaryNumber)).thenReturn(Right(pendingRegistrations).toFuture)
 
-      result mustBe Left(InternalServerError)
+      when(mockRegistrationConnector.getVatCustomerInfo(ukVrn)).thenReturn(Left(InternalServerError).toFuture)
+
+      val result = service.getPendingRegistration(intermediaryNumber).failed
+
+      whenReady(result) { exp =>
+        exp `mustBe` a[Exception]
+        exp.getMessage `mustBe` "Error when getting VAT info for NETP Some(123123222)"
+      }
 
       verify(mockRegistrationConnector, times(1)).getPendingRegistrations(intermediaryNumber)
 
-      verify(mockRegistrationConnector, times(1)).getVatCustomerInfo(vrn.vrn)
+      verify(mockRegistrationConnector, times(1)).getVatCustomerInfo(ukVrn)
     }
 
     "must return an empty sequence when no pending registrations exist" in {
 
       when(mockRegistrationConnector.getPendingRegistrations(intermediaryNumber)).thenReturn(Right(Seq.empty).toFuture)
 
-      when(mockRegistrationConnector.getVatCustomerInfo(vrn.vrn)).thenReturn(Right(vatCustomerInfo).toFuture)
+      val result = service.getPendingRegistration(intermediaryNumber).futureValue
 
-      val result = service.getPendingRegistration(intermediaryNumber, vrn).futureValue
-
-      result mustBe Right(Seq.empty)
-
-      verify(mockRegistrationConnector, times(1)).getVatCustomerInfo(vrn.vrn)
+      result mustBe Seq.empty
     }
   }
 }

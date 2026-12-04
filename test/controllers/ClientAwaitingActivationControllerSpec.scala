@@ -67,7 +67,7 @@ class ClientAwaitingActivationControllerSpec extends SpecBase with MockitoSugar 
       when(mockRegistrationConnector.getNumberOfPendingRegistrations(any())(any()))
         .thenReturn(numberOfPendingRegistrations.toLong.toFuture)
 
-      when(mockPendingRegistrationService.getPendingRegistration(any(), any())(any()))
+      when(mockPendingRegistrationService.getPendingRegistration(any())(any()))
         .thenReturn(Right(testSavedPendingRegistrations).toFuture)
 
       val application = applicationBuilder(userAnswers = None)
@@ -85,7 +85,7 @@ class ClientAwaitingActivationControllerSpec extends SpecBase with MockitoSugar 
         contentAsString(result) must include(testSavedPendingRegistrations.head.userAnswers.vatInfo.get.organisationName.value)
 
         verify(mockRegistrationConnector, times(1)).getNumberOfPendingRegistrations(any())(any())
-        verify(mockPendingRegistrationService, times(1)).getPendingRegistration(any(), any())(any())
+        verify(mockPendingRegistrationService, times(1)).getPendingRegistration(any())(any())
       }
     }
 
@@ -95,7 +95,7 @@ class ClientAwaitingActivationControllerSpec extends SpecBase with MockitoSugar 
       when(mockRegistrationConnector.getNumberOfPendingRegistrations(any())(any()))
         .thenReturn(numberOfPendingRegistration.toLong.toFuture)
 
-      when(mockPendingRegistrationService.getPendingRegistration(any(), any())(any()))
+      when(mockPendingRegistrationService.getPendingRegistration(any())(any()))
         .thenReturn(Right(Seq.empty).toFuture)
 
       val application = applicationBuilder(userAnswers = None)
@@ -114,7 +114,7 @@ class ClientAwaitingActivationControllerSpec extends SpecBase with MockitoSugar 
         contentAsString(result) mustNot include("Company name")
 
         verify(mockRegistrationConnector, times(1)).getNumberOfPendingRegistrations(any())(any())
-        verify(mockPendingRegistrationService, times(1)).getPendingRegistration(any(), any())(any())
+        verify(mockPendingRegistrationService, times(1)).getPendingRegistration(any())(any())
       }
     }
 
@@ -138,7 +138,7 @@ class ClientAwaitingActivationControllerSpec extends SpecBase with MockitoSugar 
         }
 
         verify(mockRegistrationConnector, times(1)).getNumberOfPendingRegistrations(any())(any())
-        verify(mockPendingRegistrationService, never()).getPendingRegistration(any(), any())(any())
+        verify(mockPendingRegistrationService, never()).getPendingRegistration(any())(any())
       }
     }
 
@@ -147,7 +147,7 @@ class ClientAwaitingActivationControllerSpec extends SpecBase with MockitoSugar 
       when(mockRegistrationConnector.getNumberOfPendingRegistrations(any())(any()))
         .thenReturn(0.toLong.toFuture)
 
-      when(mockPendingRegistrationService.getPendingRegistration(any(), any())(any()))
+      when(mockPendingRegistrationService.getPendingRegistration(any())(any()))
         .thenReturn(Left(InternalServerError).toFuture)
 
       val application = applicationBuilder(userAnswers = None)
@@ -165,7 +165,7 @@ class ClientAwaitingActivationControllerSpec extends SpecBase with MockitoSugar 
         }
 
         verify(mockRegistrationConnector, times(1)).getNumberOfPendingRegistrations(any())(any())
-        verify(mockPendingRegistrationService, times(1)).getPendingRegistration(any(), any())(any())
+        verify(mockPendingRegistrationService, times(1)).getPendingRegistration(any())(any())
       }
     }
   }

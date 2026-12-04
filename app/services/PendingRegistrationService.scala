@@ -21,8 +21,8 @@ import logging.Logging
 import models.domain.VatCustomerInfo
 import models.responses.ErrorResponse
 import models.{SavedPendingRegistration, SavedPendingRegistrationWithUserAnswers, UserAnswers}
-import uk.gov.hmrc.domain.Vrn
 import uk.gov.hmrc.http.HeaderCarrier
+import utils.FutureSyntax.FutureOps
 
 import javax.inject.Inject
 import scala.concurrent.{ExecutionContext, Future}
@@ -33,53 +33,63 @@ class PendingRegistrationService @Inject()(
 
 
   def getPendingRegistration(
-                              intermediaryNumber: String,
-                              vrn: Vrn
-                            )(implicit hc: HeaderCarrier): Future[Either[ErrorResponse, Seq[SavedPendingRegistrationWithUserAnswers]]] = {
+                              intermediaryNumber: String
+                            )(implicit hc: HeaderCarrier): Future[Seq[SavedPendingRegistrationWithUserAnswers]] = {
 
-      registrationConnector.getPendingRegistrations(intermediaryNumber).flatMap {
-        case Right(pendingRegistration) =>
-          toSavedPendingRegistrationWithUserAnswers(pendingRegistration, vrn)
-        case Left(errorResponse) =>
-          val message: String = s"Unable to retrieve pending registrations for intermediary " +
-            s"number [$intermediaryNumber]: $errorResponse"
-          logger.error(message)
-          Future.successful(Left(errorResponse))
-      }
+    registrationConnector.getPendingRegistrations(intermediaryNumber).flatMap {
+      case Right(pendingRegistration) =>
+        toSavedPendingRegistrationWithUserAnswers(pendingRegistration)
+      case Left(errorResponse) =>
+        val message: String = s"Unable to retrieve pending registrations for intermediary " +
+          s"number [$intermediaryNumber]: $errorResponse"
+        logger.error(message)
+        throw new Exception(message)
+    }
   }
 
   private def toSavedPendingRegistrationWithUserAnswers(
-                                                         savedPendingRegistration: Seq[SavedPendingRegistration],
-                                                         vrn: Vrn
-                                                       )(implicit hc: HeaderCarrier): Future[Either[ErrorResponse, Seq[SavedPendingRegistrationWithUserAnswers]]] = {
+                                                         savedPendingRegistration: Seq[SavedPendingRegistration]
+                                                       )(implicit hc: HeaderCarrier): Future[Seq[SavedPendingRegistrationWithUserAnswers]] = {
 
-    registrationConnector.getVatCustomerInfo(vrn.vrn).map {
-      case Right(vatInfo) =>
-        Right(savedPendingRegistration.map { savedPendingRegistration =>
+    Future.sequence(savedPendingRegistration.map { savedPendingRegistration =>
+
+      val maybeClientHasVatNumber = (savedPendingRegistration.userAnswersData \ "clientHasVatNumber").asOpt[Boolean]
+      val maybeClientBasedInUK = (savedPendingRegistration.userAnswersData \ "businessBasedInUK").asOpt[Boolean]
+
+      val maybeUKVAT = (maybeClientHasVatNumber, maybeClientBasedInUK) match {
+        case (Some(true), Some(true)) => (savedPendingRegistration.userAnswersData \ "clientVatNumber").asOpt[String]
+        case _ => None
+      }
+
+      val futureMaybeVatInfo: Future[Either[ErrorResponse, Option[VatCustomerInfo]]] = maybeUKVAT match {
+        case Some(ukVatNumber) =>
+          registrationConnector.getVatCustomerInfo(ukVatNumber).map {
+            case Right(vatInfo) => Right(Some(vatInfo))
+            case Left(error) => Left(error)
+          }
+        case _ => Right(None).toFuture
+      }
+
+      futureMaybeVatInfo.map {
+        case Right(maybeVatInfo) =>
           val userAnswers = UserAnswers(
             "",
             savedPendingRegistration.journeyId,
             savedPendingRegistration.userAnswersData,
-            Some(vatInfo),
-
+            maybeVatInfo
           )
 
           SavedPendingRegistrationWithUserAnswers(
             savedPendingRegistration.journeyId,
             savedPendingRegistration.uniqueUrlCode,
-            userAnswers.copy(vatInfo = Some(vatInfo)),
+            userAnswers.copy(vatInfo = maybeVatInfo),
             savedPendingRegistration.lastUpdated,
             savedPendingRegistration.uniqueActivationCode,
             savedPendingRegistration.intermediaryDetails
           )
-        })
-      case Left(errorResponse) =>
-        logger.warn(
-          s"Unable to retrieve VAT customer information for VRN " +
-            s"[${vrn.vrn}]: $errorResponse"
-        )
-        Left(errorResponse)
-    }
+        case Left(error) => throw new Exception(s"Error when getting VAT info for NETP $maybeUKVAT")
+      }
+    })
   }
 
 }
