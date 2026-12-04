@@ -68,7 +68,7 @@ class ClientAwaitingActivationControllerSpec extends SpecBase with MockitoSugar 
         .thenReturn(numberOfPendingRegistrations.toLong.toFuture)
 
       when(mockPendingRegistrationService.getPendingRegistration(any())(any()))
-        .thenReturn(Right(testSavedPendingRegistrations).toFuture)
+        .thenReturn(testSavedPendingRegistrations.toFuture)
 
       val application = applicationBuilder(userAnswers = None)
         .overrides(
@@ -96,7 +96,7 @@ class ClientAwaitingActivationControllerSpec extends SpecBase with MockitoSugar 
         .thenReturn(numberOfPendingRegistration.toLong.toFuture)
 
       when(mockPendingRegistrationService.getPendingRegistration(any())(any()))
-        .thenReturn(Right(Seq.empty).toFuture)
+        .thenReturn(Seq.empty.toFuture)
 
       val application = applicationBuilder(userAnswers = None)
         .overrides(
