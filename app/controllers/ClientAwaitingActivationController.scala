@@ -47,8 +47,7 @@ class ClientAwaitingActivationController @Inject()(
     implicit request =>
 
       registrationConnector.getNumberOfPendingRegistrations(request.intermediaryNumber).map(_.toInt).flatMap { numberOfAwaitingClients =>
-        pendingRegistrationService.getPendingRegistration(request.intermediaryNumber, request.vrn).flatMap {
-          case Right(savedPendingRegistrations) =>
+        pendingRegistrationService.getPendingRegistration(request.intermediaryNumber).flatMap { savedPendingRegistrations =>
 
             val companyNames = savedPendingRegistrations.map{ pendingRegistration =>
               getClientCompanyName(pendingRegistration)
@@ -63,12 +62,6 @@ class ClientAwaitingActivationController @Inject()(
               buildClientsTable(companyNames, activationExpiryDates, pendingRegistrationJourneyId, frontendAppConfig)
 
             Ok(view(numberOfAwaitingClients, clientsTable)).toFuture
-
-          case Left(errors) =>
-            val message: String = s"Received an unexpected error when trying to retrieve a pending registration for the given intermediary number: $errors."
-            val exception: Exception = new Exception(message)
-            logger.error(exception.getMessage, exception)
-            throw exception
         }
       }
   }
